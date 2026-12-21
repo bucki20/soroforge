@@ -298,7 +298,9 @@ func (h *handlers) listContracts(w http.ResponseWriter, r *http.Request) {
 
 	contracts, err := h.svc.ListPage(r.Context(), network, params.limit+1, params.offset)
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		status := statusForError(err)
+		h.logServerError(r, status, "list contracts failed", err)
+		writeError(w, status, err.Error())
 		return
 	}
 	contracts, hasMore, nextOffset := nextPage(contracts, params)
@@ -330,7 +332,9 @@ func (h *handlers) history(w http.ResponseWriter, r *http.Request) {
 
 	deployments, err := h.svc.HistoryPage(r.Context(), network, alias, params.limit+1, params.offset)
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		status := statusForError(err)
+		h.logServerError(r, status, "history failed", err)
+		writeError(w, status, err.Error())
 		return
 	}
 	deployments, hasMore, nextOffset := nextPage(deployments, params)
@@ -366,7 +370,9 @@ func (h *handlers) status(w http.ResponseWriter, r *http.Request) {
 		Network: network,
 	})
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		status := statusForError(err)
+		h.logServerError(r, status, "status failed", err)
+		writeError(w, status, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -377,7 +383,9 @@ func (h *handlers) status(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) statusAll(w http.ResponseWriter, r *http.Request) {
 	result, err := h.svc.StatusAll(r.Context(), chi.URLParam(r, "network"))
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		status := statusForError(err)
+		h.logServerError(r, status, "status all failed", err)
+		writeError(w, status, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -394,7 +402,9 @@ func (h *handlers) getDeployment(w http.ResponseWriter, r *http.Request) {
 
 	deployment, err := h.svc.GetDeployment(r.Context(), id)
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		status := statusForError(err)
+		h.logServerError(r, status, "get deployment failed", err)
+		writeError(w, status, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, deployment)

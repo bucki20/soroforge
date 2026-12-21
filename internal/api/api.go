@@ -392,6 +392,18 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, errorResponse{Error: message})
 }
 
+// logServerError logs an operation error when it will be returned as a 5xx.
+//
+// Client errors (4xx) are the caller's fault and are already recorded in the
+// access log; a server error needs its own line with the request ID so it can
+// be correlated with the access log entry for the same request.
+func (h *handlers) logServerError(r *http.Request, status int, op string, err error) {
+	if status < http.StatusInternalServerError {
+		return
+	}
+	h.log.Error(op, "request_id", middleware.GetReqID(r.Context()), "error", err)
+}
+
 // decodeBody caps the request body and decodes it as JSON.
 //
 // The cap is applied before json.NewDecoder reads anything, so an oversized
