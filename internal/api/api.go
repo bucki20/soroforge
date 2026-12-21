@@ -125,6 +125,11 @@ type Options struct {
 	// DefaultJobRetention; tests shorten it.
 	JobRetention time.Duration
 
+	// DefaultNetwork is the network used when a request omits the network
+	// field. It lets async jobs lock on the same resolved network the service
+	// uses, so an omitted network and the default network name share a lock.
+	DefaultNetwork string
+
 	// MetricsEnabled exposes the authenticated Prometheus endpoint at /metrics.
 	// It is disabled by default.
 	MetricsEnabled bool
@@ -228,7 +233,7 @@ func NewRouter(opts Options) (http.Handler, error) {
 		svc:         opts.Service,
 		readiness:   opts.Readiness,
 		log:         log,
-		jobs:        newJobManager(opts.JobRetention, log),
+		jobs:        newJobManager(opts.JobRetention, log, opts.DefaultNetwork),
 		networksTTL: networksTTL,
 		now:         nowFn,
 	}

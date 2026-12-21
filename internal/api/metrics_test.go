@@ -16,7 +16,7 @@ import (
 )
 
 func TestMetricsMiddlewareUsesRoutePatterns(t *testing.T) {
-	jobs := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	jobs := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)), "")
 	metrics := newAPIMetrics(jobs)
 	router := chi.NewRouter()
 	router.Use(metrics.middleware)
@@ -56,12 +56,12 @@ func TestMetricsMiddlewareUsesRoutePatterns(t *testing.T) {
 }
 
 func TestMetricsTrackDeploymentOutcomesAndJobStates(t *testing.T) {
-	jobs := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	jobs := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)), "")
 	metrics := newAPIMetrics(jobs)
 	metrics.recordDeployment("deploy", nil)
 	metrics.recordDeployment("upgrade", errors.New("failed"))
 
-	releaseAlias := jobs.aliases.acquire("counter")
+	releaseAlias := jobs.aliases.acquire(jobs.lockKey(jobSpec{alias: "counter"}))
 	started := make(chan struct{})
 	finish := make(chan struct{})
 	job, err := jobs.submit(jobSpec{

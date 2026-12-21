@@ -11,7 +11,7 @@ import (
 )
 
 // Job states, in the order a job moves through them. A job that never acquires
-// its alias's lock stays queued until it does.
+// its contract's lock stays queued until it does.
 const (
 	JobQueued    = "queued"
 	JobRunning   = "running"
@@ -57,26 +57,40 @@ type jobSpec struct {
 	run     func(ctx context.Context) (any, error)
 }
 
-// jobManager owns the in-memory jobs and the per-alias queueing that keeps two
-// operations on one contract from running at the same time.
+// jobManager owns the in-memory jobs and the per-contract queueing that keeps
+// two operations on one contract from running at the same time.
 type jobManager struct {
-	mu        sync.Mutex
-	jobs      map[string]*Job
-	aliases   *keyedMutex
-	retention time.Duration
-	log       *slog.Logger
+	mu             sync.Mutex
+	jobs           map[string]*Job
+	aliases        *keyedMutex
+	retention      time.Duration
+	defaultNetwork string
+	log            *slog.Logger
 }
 
-func newJobManager(retention time.Duration, log *slog.Logger) *jobManager {
+func newJobManager(retention time.Duration, log *slog.Logger, defaultNetwork string) *jobManager {
 	if retention <= 0 {
 		retention = DefaultJobRetention
 	}
 	return &jobManager{
-		jobs:      map[string]*Job{},
-		aliases:   newKeyedMutex(),
-		retention: retention,
-		log:       log,
+		jobs:           map[string]*Job{},
+		aliases:        newKeyedMutex(),
+		retention:      retention,
+		defaultNetwork: defaultNetwork,
+		log:            log,
 	}
+}
+
+// lockKey returns the key that serializes jobs for one contract. The same
+// alias on different networks is a different contract, so the network is part
+// of the key; an omitted network resolves to the default network exactly as the
+// service resolves it.
+func (m *jobManager) lockKey(spec jobSpec) string {
+	network := spec.network
+	if network == "" {
+		network = m.defaultNetwork
+	}
+	return network + "/" + spec.alias
 }
 
 // submit records a queued job and starts its worker. It returns a snapshot, so
@@ -135,7 +149,7 @@ func (m *jobManager) count(state string) int {
 	return n
 }
 
-// run executes one job: wait for its alias's turn, then run with a detached
+// run executes one job: wait for its contract's turn, then run with a detached
 // context.
 //
 // The context is deliberately not the HTTP request's: the whole point of an
@@ -149,7 +163,7 @@ func (m *jobManager) run(id string, spec jobSpec) {
 		}
 	}()
 
-	release := m.aliases.acquire(spec.alias)
+	release := m.aliases.acquire(m.lockKey(spec))
 	defer release()
 
 	started := time.Now().UTC()

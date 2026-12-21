@@ -200,10 +200,11 @@ func (f *fakeReadiness) Check(context.Context) readiness.Status { return f.statu
 func newRouter(t *testing.T, svc api.Service, rd api.Readiness, logger *slog.Logger) http.Handler {
 	t.Helper()
 	router, err := api.NewRouter(api.Options{
-		Service:   svc,
-		Tokens:    testTokens(),
-		Readiness: rd,
-		Log:       logger,
+		Service:        svc,
+		Tokens:         testTokens(),
+		Readiness:      rd,
+		DefaultNetwork: "testnet",
+		Log:            logger,
 	})
 	require.NoError(t, err)
 	return router

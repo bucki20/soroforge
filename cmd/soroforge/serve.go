@@ -114,6 +114,7 @@ Endpoints:
 					TrustProxyHeaders: rateLimit.TrustProxyHeaders,
 				},
 				CORSOrigins:    corsOrigins,
+				DefaultNetwork: a.cfg.DefaultNetwork,
 				Log:            slog.Default(),
 				MetricsEnabled: metricsEnabled,
 			})
