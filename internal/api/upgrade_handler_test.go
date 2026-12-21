@@ -81,7 +81,15 @@ func TestUpgradeMapsServiceErrors(t *testing.T) {
 
 			assert.Equal(t, tt.want, upgrade.Code)
 			assert.Equal(t, deployRec.Code, upgrade.Code, "upgrade must map errors exactly as deploy does")
-			assert.Equal(t, tt.err.Error(), decodeErrorBody(t, upgrade))
+			if tt.want >= http.StatusInternalServerError {
+				// A 5xx must not expose the internal error; it only carries a
+				// generic message and the request ID.
+				body := decodeErrorBody(t, upgrade)
+				assert.Contains(t, body, "internal server error")
+				assert.NotContains(t, body, tt.err.Error())
+			} else {
+				assert.Equal(t, tt.err.Error(), decodeErrorBody(t, upgrade))
+			}
 		})
 	}
 }

@@ -72,7 +72,7 @@ func (h *handlers) deploy(w http.ResponseWriter, r *http.Request) {
 		return result, err
 	}
 	if async {
-		h.submitJob(w, jobSpec{
+		h.submitJob(w, r, jobSpec{
 			alias:   req.Alias,
 			network: req.Network,
 			run: func(ctx context.Context) (any, error) {
@@ -84,8 +84,8 @@ func (h *handlers) deploy(w http.ResponseWriter, r *http.Request) {
 
 	result, err := run(r.Context())
 	if err != nil {
-		h.log.Error("deploy failed", "alias", req.Alias, "network", req.Network, "error", err)
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "deploy failed", statusForError(err), err,
+			"alias", req.Alias, "network", req.Network)
 		return
 	}
 
@@ -127,7 +127,7 @@ func (h *handlers) upgrade(w http.ResponseWriter, r *http.Request) {
 		return result, err
 	}
 	if async {
-		h.submitJob(w, jobSpec{
+		h.submitJob(w, r, jobSpec{
 			alias:   req.Alias,
 			network: req.Network,
 			run: func(ctx context.Context) (any, error) {
@@ -139,8 +139,8 @@ func (h *handlers) upgrade(w http.ResponseWriter, r *http.Request) {
 
 	result, err := run(r.Context())
 	if err != nil {
-		h.log.Error("upgrade failed", "alias", req.Alias, "network", req.Network, "error", err)
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "upgrade failed", statusForError(err), err,
+			"alias", req.Alias, "network", req.Network)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -173,7 +173,7 @@ func (h *handlers) track(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if async {
-		h.submitJob(w, jobSpec{
+		h.submitJob(w, r, jobSpec{
 			alias:   req.Alias,
 			network: req.Network,
 			run: func(ctx context.Context) (any, error) {
@@ -185,8 +185,8 @@ func (h *handlers) track(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.svc.Track(r.Context(), req)
 	if err != nil {
-		h.log.Error("track failed", "alias", req.Alias, "network", req.Network, "error", err)
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "track failed", statusForError(err), err,
+			"alias", req.Alias, "network", req.Network)
 		return
 	}
 	writeJSON(w, http.StatusCreated, result)
@@ -210,11 +210,11 @@ func asyncRequested(r *http.Request) (bool, error) {
 
 // submitJob starts a background job and returns 202 immediately. The Location
 // header points at the URL that reports its progress.
-func (h *handlers) submitJob(w http.ResponseWriter, spec jobSpec) {
+func (h *handlers) submitJob(w http.ResponseWriter, r *http.Request, spec jobSpec) {
 	job, err := h.jobs.submit(spec)
 	if err != nil {
-		h.log.Error("could not create async job", "alias", spec.alias, "error", err)
-		writeError(w, http.StatusInternalServerError, err.Error())
+		h.writeServiceError(w, r, "could not create async job",
+			http.StatusInternalServerError, err, "alias", spec.alias)
 		return
 	}
 
@@ -298,7 +298,7 @@ func (h *handlers) listContracts(w http.ResponseWriter, r *http.Request) {
 
 	contracts, err := h.svc.ListPage(r.Context(), network, params.limit+1, params.offset)
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "list contracts failed", statusForError(err), err)
 		return
 	}
 	contracts, hasMore, nextOffset := nextPage(contracts, params)
@@ -330,7 +330,7 @@ func (h *handlers) history(w http.ResponseWriter, r *http.Request) {
 
 	deployments, err := h.svc.HistoryPage(r.Context(), network, alias, params.limit+1, params.offset)
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "history failed", statusForError(err), err)
 		return
 	}
 	deployments, hasMore, nextOffset := nextPage(deployments, params)
@@ -366,7 +366,7 @@ func (h *handlers) status(w http.ResponseWriter, r *http.Request) {
 		Network: network,
 	})
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "status failed", statusForError(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -377,7 +377,7 @@ func (h *handlers) status(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) statusAll(w http.ResponseWriter, r *http.Request) {
 	result, err := h.svc.StatusAll(r.Context(), chi.URLParam(r, "network"))
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "status all failed", statusForError(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -394,7 +394,7 @@ func (h *handlers) getDeployment(w http.ResponseWriter, r *http.Request) {
 
 	deployment, err := h.svc.GetDeployment(r.Context(), id)
 	if err != nil {
-		writeError(w, statusForError(err), err.Error())
+		h.writeServiceError(w, r, "get deployment failed", statusForError(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, deployment)

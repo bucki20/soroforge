@@ -392,6 +392,25 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, errorResponse{Error: message})
 }
 
+// writeServiceError writes the response for an operation that failed.
+//
+// A client error (4xx) keeps its message because it tells the caller what to
+// fix. A server error (5xx) can contain database or RPC details, so the client
+// gets only a generic message with the request ID while the full error goes to
+// the log under the same ID.
+func (h *handlers) writeServiceError(w http.ResponseWriter, r *http.Request, op string, status int, err error, attrs ...any) {
+	if status < http.StatusInternalServerError {
+		writeError(w, status, err.Error())
+		return
+	}
+	reqID := middleware.GetReqID(r.Context())
+	args := make([]any, 0, 4+len(attrs))
+	args = append(args, "request_id", reqID, "error", err)
+	args = append(args, attrs...)
+	h.log.Error(op, args...)
+	writeError(w, status, fmt.Sprintf("internal server error (request id: %s)", reqID))
+}
+
 // decodeBody caps the request body and decodes it as JSON.
 //
 // The cap is applied before json.NewDecoder reads anything, so an oversized

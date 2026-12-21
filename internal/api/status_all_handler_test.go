@@ -47,7 +47,12 @@ func TestStatusAllMapsServiceErrors(t *testing.T) {
 
 			var body map[string]string
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-			assert.Equal(t, tt.err.Error(), body["error"])
+			if tt.want >= http.StatusInternalServerError {
+				assert.Contains(t, body["error"], "internal server error")
+				assert.NotContains(t, body["error"], tt.err.Error())
+			} else {
+				assert.Equal(t, tt.err.Error(), body["error"])
+			}
 		})
 	}
 }
