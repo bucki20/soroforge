@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -404,11 +405,20 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dest any) error {
 
 // decodeJSON reads a request body, rejecting unknown fields so that a
 // misspelled key is a clear 400 rather than a silently ignored option — the
-// same reasoning as KnownFields in the config loader.
+// same reasoning as KnownFields in the config loader. It also requires EOF after
+// the first value, so concatenated objects are rejected instead of silently
+// dropping everything after the first.
 func decodeJSON(r *http.Request, dest any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dest); err != nil {
+		return fmt.Errorf("invalid request body: %w", err)
+	}
+	var trailing json.RawMessage
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return fmt.Errorf("invalid request body: unexpected data after JSON value")
+		}
 		return fmt.Errorf("invalid request body: %w", err)
 	}
 	return nil
