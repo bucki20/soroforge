@@ -374,13 +374,14 @@ func (s *Service) GetDeployment(ctx context.Context, id int64) (store.Deployment
 // first. They live in their own table and never mix with History: confirmed
 // changes and failed attempts answer different questions, and `status` and
 // drift logic must keep reading a deployments table that has never seen a
-// failure. Backs `soroforge history --failures`.
-func (s *Service) Failures(ctx context.Context, network, alias string) ([]store.Attempt, error) {
+// failure. Backs `soroforge history --failures`. A positive limit returns
+// only the newest limit attempts, applied in the store query.
+func (s *Service) Failures(ctx context.Context, network, alias string, limit int) ([]store.Attempt, error) {
 	name, _, err := s.cfg.Network(network)
 	if err != nil {
 		return nil, err
 	}
-	return s.store.Attempts(ctx, name, alias)
+	return s.store.Attempts(ctx, name, alias, limit)
 }
 
 // HistoryPage returns one newest-first page of a contract's deployment log with explorer URLs.

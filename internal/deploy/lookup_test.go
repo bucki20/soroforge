@@ -205,7 +205,7 @@ func TestFailuresReturnsAttemptsNewestFirst(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	attempts, err := h.svc.Failures(ctx, "testnet", "counter")
+	attempts, err := h.svc.Failures(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	require.Len(t, attempts, 3)
 
@@ -215,7 +215,7 @@ func TestFailuresReturnsAttemptsNewestFirst(t *testing.T) {
 	assert.True(t, attempts[0].CreatedAt.After(attempts[1].CreatedAt))
 	assert.True(t, attempts[1].CreatedAt.After(attempts[2].CreatedAt))
 
-	empty, err := h.svc.Failures(ctx, "testnet", "never_failed")
+	empty, err := h.svc.Failures(ctx, "testnet", "never_failed", 0)
 	require.NoError(t, err)
 	assert.Empty(t, empty)
 	assert.NotNil(t, empty, "no failures is an empty slice, not nil")
@@ -239,7 +239,7 @@ func TestLookupMethodsRejectUnknownNetwork(t *testing.T) {
 		},
 		{
 			name: "Failures",
-			call: func() (any, error) { return h.svc.Failures(ctx, "staging", "counter") },
+			call: func() (any, error) { return h.svc.Failures(ctx, "staging", "counter", 0) },
 		},
 	}
 

@@ -243,6 +243,10 @@ type gatedService struct {
 	active  int
 	maxSeen int
 
+	// callMu keeps the embedded fakeService safe when two jobs on different
+	// networks run at the same time.
+	callMu sync.Mutex
+
 	started chan struct{}
 	release chan struct{}
 }
@@ -274,6 +278,8 @@ func (g *gatedService) Upgrade(ctx context.Context, req deploy.UpgradeRequest) (
 	g.active--
 	g.mu.Unlock()
 
+	g.callMu.Lock()
+	defer g.callMu.Unlock()
 	return g.fakeService.Upgrade(ctx, req)
 }
 

@@ -120,6 +120,9 @@ func ParseTokens(legacy, scoped string) ([]Token, error) {
 //
 // SplitN bounds the token at the second colon instead of the last, so a secret
 // may contain colons. It may not contain commas, which separate entries.
+//
+// Every part is trimmed, the secret included: bearerToken trims what clients
+// send, so an untrimmed secret such as "ci:write: abc…" could never match.
 func parseTokenEntry(entry string) (Token, error) {
 	parts := strings.SplitN(entry, ":", 3)
 	if len(parts) != 3 {
@@ -130,7 +133,7 @@ func parseTokenEntry(entry string) (Token, error) {
 
 	name := strings.TrimSpace(parts[0])
 	scope := strings.TrimSpace(parts[1])
-	secret := parts[2]
+	secret := strings.TrimSpace(parts[2])
 
 	if name == "" {
 		return Token{}, fmt.Errorf("%s: an entry has no name", config.EnvAPITokens)

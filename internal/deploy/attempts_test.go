@@ -35,7 +35,7 @@ func TestDeployIncludedThenFailedRecordsConfirmAttempt(t *testing.T) {
 	_, err := h.svc.Deploy(ctx, deploy.DeployRequest{Alias: "counter"})
 	require.Error(t, err)
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	require.Len(t, attempts, 1, "the failed deploy leaves exactly one trace")
 
@@ -62,7 +62,7 @@ func TestDeployRejectedSubmissionRecordsSubmitAttempt(t *testing.T) {
 	_, err := h.svc.Deploy(ctx, deploy.DeployRequest{Alias: "counter"})
 	require.Error(t, err)
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	require.Len(t, attempts, 1)
 	assert.Equal(t, store.AttemptSubmit, attempts[0].Stage)
@@ -79,7 +79,7 @@ func TestDeploySimulationFailureRecordsSimulateAttempt(t *testing.T) {
 	_, err := h.svc.Deploy(ctx, deploy.DeployRequest{Alias: "counter"})
 	require.Error(t, err)
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	require.Len(t, attempts, 1)
 	assert.Equal(t, store.AttemptSimulate, attempts[0].Stage)
@@ -96,7 +96,7 @@ func TestDeployWithoutSignerRecordsPreflightAttempt(t *testing.T) {
 	_, err := h.svc.Deploy(ctx, deploy.DeployRequest{Alias: "counter"})
 	require.Error(t, err)
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	require.Len(t, attempts, 1)
 	assert.Equal(t, store.AttemptSimulate, attempts[0].Stage)
@@ -113,7 +113,7 @@ func TestDryRunFailureRecordsNoAttempt(t *testing.T) {
 	_, err := h.svc.Deploy(ctx, deploy.DeployRequest{Alias: "counter", DryRun: true})
 	require.Error(t, err)
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	assert.Empty(t, attempts)
 }
@@ -125,7 +125,7 @@ func TestSuccessfulDeployRecordsNoAttempt(t *testing.T) {
 	_, err := h.svc.Deploy(ctx, deploy.DeployRequest{Alias: "counter"})
 	require.NoError(t, err)
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	assert.Empty(t, attempts, "success writes history, not attempts")
 
@@ -150,7 +150,7 @@ func TestUpgradeContractRejectedRecordsConfirmAttempt(t *testing.T) {
 	_, err := h.svc.Upgrade(ctx, deploy.UpgradeRequest{Alias: "counter"})
 	require.Error(t, err)
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	require.Len(t, attempts, 1)
 	assert.Equal(t, store.ActionUpgrade, attempts[0].Action)
@@ -180,7 +180,7 @@ func TestDeployAttemptErrorNeverCarriesKeyMaterial(t *testing.T) {
 	// the live error path; only the stored copy is redacted).
 	assert.Contains(t, err.Error(), "rejected envelope")
 
-	attempts, err := h.store.Attempts(ctx, "testnet", "counter")
+	attempts, err := h.store.Attempts(ctx, "testnet", "counter", 0)
 	require.NoError(t, err)
 	require.Len(t, attempts, 1)
 	assert.NotContains(t, attempts[0].Error, seed)

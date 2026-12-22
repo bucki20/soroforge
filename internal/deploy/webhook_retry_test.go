@@ -269,3 +269,23 @@ func TestWebhookDefaultJitterStaysInRange(t *testing.T) {
 		base *= 2
 	}
 }
+
+func TestWebhookNetworkErrorOmitsSecretURLParts(t *testing.T) {
+	// Incoming-webhook URLs often carry their credential in the path or
+	// query. net/http quotes the full URL in transport errors, and that text
+	// is returned in webhooks[].error, so it must be reduced to the host.
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	base := srv.URL
+	srv.Close()
+
+	target := base + "/services/T000/B000/PATH-SECRET?token=QUERY-SECRET"
+	_, err := newTestSender(&sleepRecorder{}, func(p *deploy.WebhookRetryPolicy) { p.MaxAttempts = 1 }).
+		Deliver(context.Background(), config.Webhook{URL: target}, deploy.WebhookPayload{})
+	require.Error(t, err)
+
+	msg := err.Error()
+	assert.NotContains(t, msg, "PATH-SECRET")
+	assert.NotContains(t, msg, "QUERY-SECRET")
+	assert.NotContains(t, msg, "/services/")
+	assert.Contains(t, msg, base, "the scheme and host still identify the receiver")
+}

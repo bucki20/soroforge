@@ -14,11 +14,15 @@ import (
 // Reader reads the interfaces a registry has recorded for a contract, one per
 // WASM version it has seen.
 type Reader interface {
-	// Versions lists the recorded versions of contractID, newest first.
-	Versions(ctx context.Context, baseURL, contractID string) ([]Version, error)
+	// Versions lists the recorded versions of contractID on network, newest
+	// first. network is sent so that a registry serving several networks
+	// answers for the right one; an empty network leaves the choice to the
+	// registry.
+	Versions(ctx context.Context, baseURL, network, contractID string) ([]Version, error)
 
-	// Interface returns the decoded interface of one recorded version.
-	Interface(ctx context.Context, baseURL, contractID, wasmHash string) (*Interface, error)
+	// Interface returns the decoded interface of one recorded version of
+	// contractID on network.
+	Interface(ctx context.Context, baseURL, network, contractID, wasmHash string) (*Interface, error)
 }
 
 var _ Reader = (*SoroVault)(nil)
@@ -104,25 +108,32 @@ type Event struct {
 	Params []Param `json:"params"`
 }
 
-// Versions implements Reader via GET /api/contracts/{id}/versions.
-func (s *SoroVault) Versions(ctx context.Context, baseURL, contractID string) ([]Version, error) {
+// Versions implements Reader via GET /api/contracts/{id}/versions?network=.
+func (s *SoroVault) Versions(ctx context.Context, baseURL, network, contractID string) ([]Version, error) {
 	var payload struct {
 		Versions []Version `json:"versions"`
 	}
-	endpoint := strings.TrimRight(baseURL, "/") + "/api/contracts/" + url.PathEscape(contractID) + "/versions"
+	query := url.Values{}
+	if network != "" {
+		query.Set("network", network)
+	}
+	endpoint := contractEndpoint(baseURL, contractID, "/versions", query)
 	if err := s.getJSON(ctx, endpoint, &payload); err != nil {
 		return nil, err
 	}
 	return payload.Versions, nil
 }
 
-// Interface implements Reader via GET /api/contracts/{id}?wasm_hash=.
-func (s *SoroVault) Interface(ctx context.Context, baseURL, contractID, wasmHash string) (*Interface, error) {
+// Interface implements Reader via GET /api/contracts/{id}?wasm_hash=&network=.
+func (s *SoroVault) Interface(ctx context.Context, baseURL, network, contractID, wasmHash string) (*Interface, error) {
 	var payload struct {
 		Interface *Interface `json:"interface"`
 	}
-	endpoint := strings.TrimRight(baseURL, "/") + "/api/contracts/" + url.PathEscape(contractID) +
-		"?wasm_hash=" + url.QueryEscape(wasmHash)
+	query := url.Values{"wasm_hash": {wasmHash}}
+	if network != "" {
+		query.Set("network", network)
+	}
+	endpoint := contractEndpoint(baseURL, contractID, "", query)
 	if err := s.getJSON(ctx, endpoint, &payload); err != nil {
 		return nil, err
 	}
@@ -130,6 +141,15 @@ func (s *SoroVault) Interface(ctx context.Context, baseURL, contractID, wasmHash
 		return nil, fmt.Errorf("sorovault: no interface recorded for %s at %s", contractID, wasmHash)
 	}
 	return payload.Interface, nil
+}
+
+// contractEndpoint builds baseURL/api/contracts/{contractID}{suffix}?{query}.
+func contractEndpoint(baseURL, contractID, suffix string, query url.Values) string {
+	endpoint := strings.TrimRight(baseURL, "/") + "/api/contracts/" + url.PathEscape(contractID) + suffix
+	if encoded := query.Encode(); encoded != "" {
+		endpoint += "?" + encoded
+	}
+	return endpoint
 }
 
 // getJSON GETs endpoint and decodes a 200 response into out.

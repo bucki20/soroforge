@@ -66,7 +66,7 @@ func (s *Service) Diff(ctx context.Context, req DiffRequest) (*DiffResult, error
 
 	from, to := req.From, req.To
 	if from == "" || to == "" {
-		versions, err := reader.Versions(ctx, network.SoroVaultURL, tracked.ContractID)
+		versions, err := reader.Versions(ctx, network.SoroVaultURL, name, tracked.ContractID)
 		if err != nil {
 			return nil, fmt.Errorf("list recorded versions of %s: %w", req.Alias, err)
 		}
@@ -76,11 +76,11 @@ func (s *Service) Diff(ctx context.Context, req DiffRequest) (*DiffResult, error
 		}
 	}
 
-	before, err := reader.Interface(ctx, network.SoroVaultURL, tracked.ContractID, from)
+	before, err := reader.Interface(ctx, network.SoroVaultURL, name, tracked.ContractID, from)
 	if err != nil {
 		return nil, fmt.Errorf("read interface of %s at %s: %w", req.Alias, from, err)
 	}
-	after, err := reader.Interface(ctx, network.SoroVaultURL, tracked.ContractID, to)
+	after, err := reader.Interface(ctx, network.SoroVaultURL, name, tracked.ContractID, to)
 	if err != nil {
 		return nil, fmt.Errorf("read interface of %s at %s: %w", req.Alias, to, err)
 	}

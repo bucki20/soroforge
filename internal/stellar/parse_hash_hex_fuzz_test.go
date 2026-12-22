@@ -22,6 +22,11 @@ func FuzzParseHashHex(f *testing.F) {
 	f.Add(strings.Repeat("f", 64))
 	f.Add("  " + valid + "  ")
 	f.Add(string([]byte{0xff, 0x00, 0x13, 0x37}))
+	f.Add("\n\t" + valid + "\r\n")
+	f.Add(valid[:63])
+	f.Add(valid[:63] + "g")
+	f.Add("0X" + valid)
+	f.Add(strings.Repeat("g", 64))
 
 	f.Fuzz(func(_ *testing.T, s string) {
 		// ParseHashHex returns an error for anything that is not exactly 32

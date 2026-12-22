@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -466,7 +467,7 @@ func runStoreSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 		require.Len(t, history, 1, "failures must never surface as deployments")
 		assert.Equal(t, "CFLAKY", history[0].ContractID)
 
-		attempts, err := s.Attempts(ctx, "testnet", "flaky")
+		attempts, err := s.Attempts(ctx, "testnet", "flaky", 0)
 		require.NoError(t, err)
 		require.Len(t, attempts, 2)
 		assert.Equal(t, store.ActionUpgrade, attempts[0].Action, "newest first")
@@ -475,11 +476,11 @@ func runStoreSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 		assert.Equal(t, "deadbeef", attempts[1].TxHash)
 
 		// Unknown contracts and networks are simply empty, not errors.
-		none, err := s.Attempts(ctx, "testnet", "never-attempted")
+		none, err := s.Attempts(ctx, "testnet", "never-attempted", 0)
 		require.NoError(t, err)
 		assert.Empty(t, none)
 
-		otherNet, err := s.Attempts(ctx, "futurenet", "flaky")
+		otherNet, err := s.Attempts(ctx, "futurenet", "flaky", 0)
 		require.NoError(t, err)
 		assert.Empty(t, otherNet, "attempts are scoped per network like everything else")
 	})
@@ -511,13 +512,37 @@ func runStoreSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, removed)
 
-		attempts, err := s.Attempts(ctx, "testnet", "flaky")
+		attempts, err := s.Attempts(ctx, "testnet", "flaky", 0)
 		require.NoError(t, err)
 		require.Len(t, attempts, 1)
 		assert.Equal(t, "new failure", attempts[0].Error)
 		history, err := s.History(ctx, "testnet", "flaky")
 		require.NoError(t, err)
 		require.Len(t, history, 1, "pruning attempts must not delete confirmed deployments")
+	})
+
+	t.Run("attempts limit returns only the newest", func(t *testing.T) {
+		s := newStore(t)
+		for i := range 4 {
+			_, err := s.RecordAttempt(ctx, store.Attempt{
+				Alias: "flaky", Network: "testnet", Action: store.ActionDeploy,
+				Stage: store.AttemptSubmit, Error: fmt.Sprintf("failure %d", i),
+			})
+			require.NoError(t, err)
+		}
+
+		all, err := s.Attempts(ctx, "testnet", "flaky", 0)
+		require.NoError(t, err)
+		require.Len(t, all, 4, "zero means no limit")
+
+		limited, err := s.Attempts(ctx, "testnet", "flaky", 2)
+		require.NoError(t, err)
+		require.Len(t, limited, 2)
+		assert.Equal(t, all[:2], limited, "the limit keeps the newest attempts, in order")
+
+		over, err := s.Attempts(ctx, "testnet", "flaky", 10)
+		require.NoError(t, err)
+		assert.Len(t, over, 4)
 	})
 
 	t.Run("attempt error text never keeps key material", func(t *testing.T) {
@@ -534,7 +559,7 @@ func runStoreSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 		})
 		require.NoError(t, err)
 
-		attempts, err := s.Attempts(ctx, "testnet", "flaky")
+		attempts, err := s.Attempts(ctx, "testnet", "flaky", 0)
 		require.NoError(t, err)
 		require.Len(t, attempts, 1)
 		assert.NotContains(t, attempts[0].Error, seed)

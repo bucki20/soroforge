@@ -430,6 +430,36 @@ func TestPrintHistoryText(t *testing.T) {
 	}
 }
 
+func TestFormatInvocationArgs(t *testing.T) {
+	tests := []struct {
+		name, raw, want string
+	}{
+		{"json array", `["u32:10","address:GABC"]`, "u32:10, address:GABC"},
+		{"argument with a space stays one argument", `["string:hello world","u32:1"]`, `"string:hello world", u32:1`},
+		{"empty argument is visible", `["",""]`, `"", ""`},
+		{"empty array", `[]`, ""},
+		{"legacy space-joined record", "u32:5 address:GABC", "u32:5 address:GABC"},
+		{"bracketed but not json", "[not json", "[not json"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, formatInvocationArgs(tt.raw))
+		})
+	}
+}
+
+func TestPrintHistoryShowsInvocationArguments(t *testing.T) {
+	resetOutputFlags(t)
+	got := captureStdout(t, func() error {
+		return printHistory("counter", "testnet", []store.Deployment{{
+			Action: store.ActionInvoke,
+			FnName: "greet",
+			FnArgs: `["string:hello world","u32:10"]`,
+		}})
+	})
+	assert.Contains(t, got, `greet("string:hello world", u32:10)`)
+}
+
 func TestPrintHistoryJSONIsValidJSON(t *testing.T) {
 	resetOutputFlags(t)
 	flags.jsonOutput = true

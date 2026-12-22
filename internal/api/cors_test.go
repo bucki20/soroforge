@@ -1,11 +1,15 @@
 package api_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/soroworks/soroforge/internal/api"
+	"github.com/soroworks/soroforge/internal/deploy"
 	"github.com/soroworks/soroforge/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,6 +65,21 @@ func TestCORSAllowedOriginIsEchoed(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, dashboardOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
+	assertExposedHeaders(t, rec.Header(), "Location", "Retry-After")
+}
+
+func assertExposedHeaders(t *testing.T, headers http.Header, want ...string) {
+	t.Helper()
+	raw := headers.Get("Access-Control-Expose-Headers")
+	var exposed []string
+	for _, h := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(h); trimmed != "" {
+			exposed = append(exposed, trimmed)
+		}
+	}
+	for _, h := range want {
+		assert.Contains(t, exposed, h)
+	}
 }
 
 // TestCORSDisallowedOriginGetsNoHeader proves the list is a list: an origin
@@ -73,6 +92,7 @@ func TestCORSDisallowedOriginGetsNoHeader(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"))
+	assert.Empty(t, rec.Header().Get("Access-Control-Expose-Headers"))
 }
 
 // TestCORSPreflightBypassesAuth is the reason the middleware wraps the router
@@ -94,6 +114,8 @@ func TestCORSPreflightBypassesAuth(t *testing.T) {
 	assert.Contains(t, rec.Header().Get("Access-Control-Allow-Methods"), http.MethodPost)
 	assert.Contains(t, rec.Header().Get("Access-Control-Allow-Headers"), "Authorization")
 	assert.NotEmpty(t, rec.Header().Get("Access-Control-Max-Age"))
+	// Exposed headers apply to actual responses per the CORS spec, not preflight.
+	assert.Empty(t, rec.Header().Get("Access-Control-Expose-Headers"))
 	assert.Equal(t, 0, svc.calls, "a preflight must never reach a handler")
 }
 
@@ -117,6 +139,7 @@ func TestCORSDisabledSendsNoHeaders(t *testing.T) {
 	rec := corsRequest(t, router, http.MethodGet, "/v1/contracts", dashboardOrigin, testToken)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"))
+	assert.Empty(t, rec.Header().Get("Access-Control-Expose-Headers"))
 
 	// Without CORS there is nothing to answer a preflight, so it falls
 	// through to the router — and must not pick up CORS headers on the way.
@@ -159,4 +182,53 @@ func TestNewRouterRejectsNonExactCORSOrigin(t *testing.T) {
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "not a valid origin")
+}
+
+func TestCORSExposesLocationOnAsyncJobCreation(t *testing.T) {
+	svc := &fakeService{deployResult: &deploy.DeployResult{Alias: "counter"}}
+	router, err := api.NewRouter(api.Options{
+		Service:     svc,
+		Tokens:      testTokens(),
+		Readiness:   healthyReadiness{},
+		CORSOrigins: []string{dashboardOrigin},
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/deploy?async=true",
+		bytes.NewReader([]byte(`{"alias":"counter"}`)))
+	req.Header.Set("Origin", dashboardOrigin)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusAccepted, rec.Code)
+	assert.Equal(t, dashboardOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
+	assert.NotEmpty(t, rec.Header().Get("Location"))
+	assertExposedHeaders(t, rec.Header(), "Location", "Retry-After")
+
+	var job jobBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &job))
+	assert.Equal(t, "/v1/jobs/"+job.ID, rec.Header().Get("Location"))
+	waitForJob(t, router, job.ID)
+}
+
+func TestCORSExposesRetryAfterOnRateLimit(t *testing.T) {
+	router, err := api.NewRouter(api.Options{
+		Service:     &fakeService{contracts: []store.Contract{}},
+		Tokens:      testTokens(),
+		Readiness:   healthyReadiness{},
+		RateLimit:   api.RateLimitOptions{RequestsPerSecond: 1, Burst: 1},
+		CORSOrigins: []string{dashboardOrigin},
+	})
+	require.NoError(t, err)
+
+	first := corsRequest(t, router, http.MethodGet, "/v1/contracts", dashboardOrigin, testToken)
+	require.Equal(t, http.StatusOK, first.Code)
+
+	limited := corsRequest(t, router, http.MethodGet, "/v1/contracts", dashboardOrigin, testToken)
+	require.Equal(t, http.StatusTooManyRequests, limited.Code)
+	assert.Equal(t, dashboardOrigin, limited.Header().Get("Access-Control-Allow-Origin"))
+	assert.Equal(t, "1", limited.Header().Get("Retry-After"))
+	assertExposedHeaders(t, limited.Header(), "Location", "Retry-After")
 }

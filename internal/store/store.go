@@ -144,7 +144,10 @@ type Deployment struct {
 	// FnName is the function invoked on the contract, when action is ActionInvoke.
 	FnName string `json:"fn_name,omitempty"`
 
-	// FnArgs is the string representation of invocation arguments, when action is ActionInvoke.
+	// FnArgs holds the invocation arguments, when action is ActionInvoke, as a
+	// JSON array of strings such as ["u32:10","string:hello world"], so that
+	// arguments containing spaces keep their boundaries. Records written before
+	// this encoding hold the arguments joined by single spaces.
 	FnArgs string `json:"fn_args,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`
@@ -280,8 +283,10 @@ type Store interface {
 	// confirmed history entry, so status and drift logic are unaffected.
 	RecordAttempt(ctx context.Context, a Attempt) (Attempt, error)
 
-	// Attempts returns a contract's failed attempts, newest first.
-	Attempts(ctx context.Context, network, alias string) ([]Attempt, error)
+	// Attempts returns a contract's failed attempts, newest first. A positive
+	// limit returns at most that many, applied in the query so the newest N
+	// can be read without loading the rest; zero or less returns all.
+	Attempts(ctx context.Context, network, alias string, limit int) ([]Attempt, error)
 
 	// CountAttemptsBefore returns the number of failed attempts older than before.
 	CountAttemptsBefore(ctx context.Context, before time.Time) (int, error)

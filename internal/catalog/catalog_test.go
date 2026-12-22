@@ -122,3 +122,70 @@ func TestResultJSONRoundTrip(t *testing.T) {
 	require.NoError(t, json.Unmarshal(b, &got))
 	assert.Equal(t, orig, got)
 }
+
+func TestNewSoroVaultEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil client uses default and registers successfully", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"created":true,"changed":false,"interface":{"functions":[{}]}}`))
+		}))
+		defer srv.Close()
+
+		sv := catalog.NewSoroVault(nil)
+		require.NotNil(t, sv)
+		res, err := sv.Register(context.Background(), srv.URL, contractID)
+		require.NoError(t, err)
+		assert.True(t, res.Created)
+		assert.Equal(t, 1, res.Functions)
+	})
+
+	t.Run("custom client is used for requests", func(t *testing.T) {
+		t.Parallel()
+		var usedCustom bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "yes", r.Header.Get("X-Custom-Client"))
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"created":false,"changed":false,"interface":{"functions":[{},{}]}}`))
+		}))
+		defer srv.Close()
+
+		customClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				usedCustom = true
+				clone := req.Clone(req.Context())
+				clone.Header.Set("X-Custom-Client", "yes")
+				return http.DefaultTransport.RoundTrip(clone)
+			}),
+		}
+		res, err := catalog.NewSoroVault(customClient).Register(context.Background(), srv.URL, contractID)
+		require.NoError(t, err)
+		assert.True(t, usedCustom)
+		assert.Equal(t, 2, res.Functions)
+	})
+
+	invalidCases := []struct {
+		name        string
+		registryURL string
+		contractID  string
+	}{
+		{name: "empty registry URL", registryURL: "", contractID: contractID},
+		{name: "malformed registry URL", registryURL: "://bad-url", contractID: contractID},
+		{name: "empty contract ID", registryURL: "http://127.0.0.1:1", contractID: ""},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := catalog.NewSoroVault(nil).Register(context.Background(), tc.registryURL, tc.contractID)
+			require.Error(t, err)
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -12,6 +12,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -237,10 +238,10 @@ func attemptsError(attempts int, err error) error {
 
 // attempt makes one POST. It reports whether a failure is worth retrying and,
 // when the receiver asked for one, the Retry-After delay.
-func (s *HTTPWebhookSender) attempt(ctx context.Context, url string, raw []byte, signature string) (time.Duration, bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
+func (s *HTTPWebhookSender) attempt(ctx context.Context, target string, raw []byte, signature string) (time.Duration, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(raw))
 	if err != nil {
-		return 0, false, fmt.Errorf("create webhook request: %w", err)
+		return 0, false, fmt.Errorf("create webhook request: %w", redactURLError(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -254,7 +255,7 @@ func (s *HTTPWebhookSender) attempt(ctx context.Context, url string, raw []byte,
 		// A cancelled or expired caller context is final; anything else at
 		// the transport level (refused, reset, timeout) is transient.
 		retryable := ctx.Err() == nil && !errors.Is(err, context.Canceled)
-		return 0, retryable, fmt.Errorf("deliver webhook: %w", err)
+		return 0, retryable, fmt.Errorf("deliver webhook: %w", redactURLError(err))
 	}
 	defer resp.Body.Close()
 	// Drain a bounded amount so the connection can be reused for the retry.
@@ -273,6 +274,31 @@ func (s *HTTPWebhookSender) attempt(ctx context.Context, url string, raw []byte,
 	default:
 		return 0, false, statusErr
 	}
+}
+
+// redactURLError hides the secret parts of the URL quoted in a *url.Error.
+//
+// net/http quotes the full request URL in its errors, and webhook URLs often
+// carry a credential in the path or query (Slack and Discord incoming hooks,
+// ?token=...). The error text ends up in webhooks[].error and in the log, so
+// only the scheme and host, which identify the receiver, are kept. The
+// wrapped cause is preserved for errors.Is and errors.As.
+func redactURLError(err error) error {
+	var ue *url.Error
+	if !errors.As(err, &ue) {
+		return err
+	}
+	return &url.Error{Op: ue.Op, URL: redactWebhookURL(ue.URL), Err: ue.Err}
+}
+
+// redactWebhookURL reduces a URL to scheme://host, dropping userinfo, path,
+// query and fragment. A URL that does not parse is replaced entirely.
+func redactWebhookURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "<redacted webhook URL>"
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // parseRetryAfter reads a Retry-After value in either delay-seconds or

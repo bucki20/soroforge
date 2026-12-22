@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -81,6 +82,13 @@ func (s *Service) Invoke(ctx context.Context, req InvokeRequest) (*InvokeResult,
 		return nil, fmt.Errorf("convert arguments for %s: %w", r.Alias, err)
 	}
 
+	// Encoded before anything is submitted, so a failure here can never leave
+	// an invocation on-chain that history does not record.
+	fnArgs, err := invocationArgsJSON(req.Args)
+	if err != nil {
+		return nil, fmt.Errorf("encode arguments for %s: %w", r.Alias, err)
+	}
+
 	log := s.log.With(
 		"alias", r.Alias,
 		"network", r.NetworkName,
@@ -141,7 +149,7 @@ func (s *Service) Invoke(ctx context.Context, req InvokeRequest) (*InvokeResult,
 		FeeCharged:     txRes.FeeCharged,
 		CIRunURL:       ciRunURL(),
 		FnName:         req.Function,
-		FnArgs:         strings.Join(req.Args, " "),
+		FnArgs:         fnArgs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -151,4 +159,19 @@ func (s *Service) Invoke(ctx context.Context, req InvokeRequest) (*InvokeResult,
 	result.Deployment = &deployment
 
 	return result, nil
+}
+
+// invocationArgsJSON encodes args as a JSON array of strings for the
+// deployment history. Joining them with spaces would make an argument that
+// itself contains a space indistinguishable from two arguments. No arguments
+// encode as the empty string, which history stores as NULL.
+func invocationArgsJSON(args []string) (string, error) {
+	if len(args) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }

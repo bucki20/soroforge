@@ -299,7 +299,7 @@ func (m *MemoryStore) RecordAttempt(ctx context.Context, a Attempt) (Attempt, er
 }
 
 // Attempts implements Store. Newest first, same ordering guarantee as History.
-func (m *MemoryStore) Attempts(ctx context.Context, network, alias string) ([]Attempt, error) {
+func (m *MemoryStore) Attempts(ctx context.Context, network, alias string, limit int) ([]Attempt, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -319,6 +319,9 @@ func (m *MemoryStore) Attempts(ctx context.Context, network, alias string) ([]At
 		}
 		return out[i].ID > out[j].ID
 	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
 	return out, nil
 }
 

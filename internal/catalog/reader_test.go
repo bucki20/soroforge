@@ -60,6 +60,7 @@ func TestSoroVaultVersions(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Equal(t, "/api/contracts/"+readerContractID+"/versions", r.URL.Path)
+		assert.Equal(t, "testnet", r.URL.Query().Get("network"))
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"contract_id":"` + readerContractID + `","network":"testnet","versions":[
 			{"wasm_hash":"9c1e","decoded_at":"2026-10-02T00:00:00Z","current":true},
@@ -67,7 +68,7 @@ func TestSoroVaultVersions(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	versions, err := NewSoroVault(nil).Versions(context.Background(), srv.URL+"/", readerContractID)
+	versions, err := NewSoroVault(nil).Versions(context.Background(), srv.URL+"/", "testnet", readerContractID)
 	require.NoError(t, err)
 	require.Len(t, versions, 2)
 	assert.Equal(t, "9c1e", versions[0].WasmHash)
@@ -79,6 +80,7 @@ func TestSoroVaultInterface(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/contracts/"+readerContractID, r.URL.Path)
 		assert.Equal(t, "3f2a", r.URL.Query().Get("wasm_hash"))
+		assert.Equal(t, "testnet", r.URL.Query().Get("network"))
 		_, _ = w.Write([]byte(`{"contract_id":"x","wasm_hash":"3f2a","current":false,"interface":{
 			"abi_version":"1",
 			"functions":[{"name":"increment","inputs":[{"name":"by","type":{"kind":"u32","display":"u32"}}],
@@ -89,7 +91,7 @@ func TestSoroVaultInterface(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	in, err := NewSoroVault(nil).Interface(context.Background(), srv.URL, readerContractID, "3f2a")
+	in, err := NewSoroVault(nil).Interface(context.Background(), srv.URL, "testnet", readerContractID, "3f2a")
 	require.NoError(t, err)
 	require.Len(t, in.Functions, 1)
 	assert.Equal(t, "fn increment(by: u32) -> u32", FunctionSignature(in.Functions[0]))
@@ -188,7 +190,7 @@ func TestSoroVaultInterfaceEdgeCases(t *testing.T) {
 			}
 
 			sv := NewSoroVault(nil)
-			iface, err := sv.Interface(ctx, baseURL, tc.contractID, tc.wasmHash)
+			iface, err := sv.Interface(ctx, baseURL, "testnet", tc.contractID, tc.wasmHash)
 			tc.check(t, iface, err)
 		})
 	}
@@ -249,17 +251,52 @@ func TestSoroVaultReaderErrors(t *testing.T) {
 	t.Cleanup(srv.Close)
 	sv := NewSoroVault(nil)
 
-	_, err := sv.Versions(context.Background(), srv.URL, readerContractID)
+	_, err := sv.Versions(context.Background(), srv.URL, "testnet", readerContractID)
 	assert.EqualError(t, err, "sorovault: contract not found")
 
-	_, err = sv.Interface(context.Background(), srv.URL, readerContractID, "nointerface")
+	_, err = sv.Interface(context.Background(), srv.URL, "testnet", readerContractID, "nointerface")
 	assert.ErrorContains(t, err, "no interface recorded")
 
-	_, err = sv.Interface(context.Background(), srv.URL, readerContractID, "garbage")
+	_, err = sv.Interface(context.Background(), srv.URL, "testnet", readerContractID, "garbage")
 	assert.ErrorContains(t, err, "decoding response")
 
-	_, err = sv.Versions(context.Background(), "http://127.0.0.1:1", readerContractID)
+	_, err = sv.Versions(context.Background(), "http://127.0.0.1:1", "testnet", readerContractID)
 	assert.ErrorContains(t, err, "sorovault:")
+}
+
+// TestSoroVaultReaderSendsNetwork checks that both reads name the network, so
+// a SoroVault serving several networks answers for the one asked about, and
+// that an empty network sends no parameter (#602).
+func TestSoroVaultReaderSendsNetwork(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Path+"?"+r.URL.RawQuery)
+		if r.URL.Query().Has("wasm_hash") {
+			_, _ = w.Write([]byte(`{"interface":{"functions":[]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"versions":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	sv := NewSoroVault(nil)
+	ctx := context.Background()
+
+	_, err := sv.Versions(ctx, srv.URL, "my net", readerContractID)
+	require.NoError(t, err)
+	_, err = sv.Interface(ctx, srv.URL, "my net", readerContractID, "3f2a")
+	require.NoError(t, err)
+	_, err = sv.Versions(ctx, srv.URL, "", readerContractID)
+	require.NoError(t, err)
+	_, err = sv.Interface(ctx, srv.URL, "", readerContractID, "3f2a")
+	require.NoError(t, err)
+
+	base := "/api/contracts/" + readerContractID
+	assert.Equal(t, []string{
+		base + "/versions?network=my+net",
+		base + "?network=my+net&wasm_hash=3f2a",
+		base + "/versions?",
+		base + "?wasm_hash=3f2a",
+	}, queries)
 }
 
 // TestStructJSONRoundTrip verifies that Struct marshals to JSON and back

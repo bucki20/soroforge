@@ -4,6 +4,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,11 +48,13 @@ type RateLimitOptions struct {
 	// sustained rate applies. Non-positive means defaultRateBurst.
 	Burst int
 
-	// TrustProxyHeaders takes the client IP from X-Forwarded-For instead of
-	// the connection's remote address. Enable it only when a reverse proxy you
-	// control is the sole way in: the header is otherwise client-controlled,
-	// so trusting it lets a client dodge the limit by forging it — or frame
-	// another client by naming their address.
+	// TrustProxyHeaders takes the client IP from the right-most valid IP in
+	// X-Forwarded-For instead of the connection's remote address. The right-most
+	// entry is the one appended by the reverse proxy directly in front of
+	// SoroForge, so enable it only when a single trusted reverse proxy is the
+	// sole entry point (deployments behind multiple proxies need further
+	// configuration in a follow-up). If the right-most entry is missing or
+	// invalid, the limiter falls back to the connection's remote address.
 	TrustProxyHeaders bool
 }
 
@@ -93,26 +96,90 @@ func RateLimit(opts RateLimitOptions) func(http.Handler) http.Handler {
 	}
 }
 
+// maxForwardedEntryLen bounds a single X-Forwarded-For entry before parsing so
+// over-long values (such as oversized IPv6 zone identifiers or garbage) are
+// rejected immediately.
+const maxForwardedEntryLen = 128
+
 // clientKey identifies the rate-limit bucket for a request.
+//
+// When trustProxy is false, X-Forwarded-For is ignored completely and the
+// connection's RemoteAddr host is used.
+//
+// When trustProxy is true, clientKey takes the right-most non-empty entry
+// across all X-Forwarded-For header lines (the hop appended by the proxy
+// closest to us). The left-most entry is client-controlled and must never be
+// trusted. If the right-most entry is missing or invalid, clientKey falls back
+// to the connection's RemoteAddr host rather than trusting an earlier header
+// entry or sharing an empty bucket key.
 func clientKey(r *http.Request, trustProxy bool) string {
 	if trustProxy {
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			// The first entry is the original client; every proxy that
-			// handled the request appended itself after it.
-			if i := strings.IndexByte(forwarded, ','); i >= 0 {
-				forwarded = forwarded[:i]
+		if ip, ok := rightmostForwardedIP(r.Header.Values("X-Forwarded-For")); ok {
+			return ip
+		}
+	}
+	return remoteAddrKey(r.RemoteAddr)
+}
+
+func rightmostForwardedIP(values []string) (string, bool) {
+	for i := len(values) - 1; i >= 0; i-- {
+		line := values[i]
+		for end := len(line); end >= 0; {
+			comma := strings.LastIndexByte(line[:end], ',')
+			part := line[comma+1 : end]
+			if entry := strings.Trim(part, " \t"); entry != "" {
+				return parseClientIP(entry)
 			}
-			if ip := strings.TrimSpace(forwarded); ip != "" {
-				return ip
+			if comma < 0 {
+				break
 			}
+			end = comma
+		}
+	}
+	return "", false
+}
+
+// parseClientIP validates an IP (with optional IPv6 brackets or port) and
+// normalizes it into a canonical bucket key. IPv4-mapped IPv6 addresses are
+// unmapped to IPv4 and IPv6 zone identifiers are stripped so textual variations
+// map to the same bucket.
+func parseClientIP(entry string) (string, bool) {
+	if entry == "" || len(entry) > maxForwardedEntryLen {
+		return "", false
+	}
+	for i := 0; i < len(entry); i++ {
+		if entry[i] < 0x20 || entry[i] == 0x7f {
+			return "", false
 		}
 	}
 
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	var addr netip.Addr
+	if ap, err := netip.ParseAddrPort(entry); err == nil {
+		addr = ap.Addr()
+	} else {
+		if strings.HasPrefix(entry, "[") && strings.HasSuffix(entry, "]") && strings.Contains(entry, ":") {
+			entry = entry[1 : len(entry)-1]
+		}
+		parsed, err := netip.ParseAddr(entry)
+		if err != nil {
+			return "", false
+		}
+		addr = parsed
+	}
+
+	addr = addr.Unmap().WithZone("")
+	return addr.String(), true
+}
+
+func remoteAddrKey(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
 		// Test requests and some servers carry a bare address; it is still a
 		// usable bucket key.
-		return r.RemoteAddr
+		host = remoteAddr
+	}
+	if normalized, ok := parseClientIP(host); ok {
+		return normalized
 	}
 	return host
 }

@@ -370,11 +370,13 @@ const attemptsSQL = `
 SELECT id, alias, network, action, stage, error, tx_hash, created_at
 FROM deployment_attempts
 WHERE network = $1 AND alias = $2
-ORDER BY created_at DESC, id DESC`
+ORDER BY created_at DESC, id DESC
+LIMIT NULLIF($3::bigint, 0)`
 
-// Attempts implements Store.
-func (p *Postgres) Attempts(ctx context.Context, network, alias string) ([]Attempt, error) {
-	rows, err := p.pool.Query(ctx, attemptsSQL, network, alias)
+// Attempts implements Store. A limit of zero becomes LIMIT NULL, which
+// Postgres reads as no limit.
+func (p *Postgres) Attempts(ctx context.Context, network, alias string, limit int) ([]Attempt, error) {
+	rows, err := p.pool.Query(ctx, attemptsSQL, network, alias, max(limit, 0))
 	if err != nil {
 		return nil, fmt.Errorf("attempts for %s/%s: %w", network, alias, err)
 	}

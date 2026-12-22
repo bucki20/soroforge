@@ -17,7 +17,7 @@ import (
 
 func TestPruneLockedDropsExpiredFinishedJobs(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	m := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)), "")
 
 	oldSucceeded := now.Add(-2 * time.Minute)
 	oldFailed := now.Add(-90 * time.Second)
@@ -48,7 +48,7 @@ func TestPruneLockedDropsExpiredFinishedJobs(t *testing.T) {
 
 func TestPruneLockedNeverDropsUnfinishedJobs(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	m := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := newJobManager(time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)), "")
 
 	// A queued job has no FinishedAt, and a running job that has been running
 	// far longer than the retention window is still unfinished work.
@@ -72,7 +72,7 @@ func TestPruneLockedNeverDropsUnfinishedJobs(t *testing.T) {
 }
 
 func TestJobInsideRetentionIsStillReturnedByGet(t *testing.T) {
-	m := newJobManager(time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := newJobManager(time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)), "")
 
 	finished := time.Now().UTC().Add(-30 * time.Minute)
 	m.jobs["recent"] = &Job{

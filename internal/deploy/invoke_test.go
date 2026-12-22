@@ -38,9 +38,36 @@ func TestInvokeContractSuccess(t *testing.T) {
 	require.Len(t, history, 1)
 	assert.Equal(t, store.ActionInvoke, history[0].Action)
 	assert.Equal(t, "set_admin", history[0].FnName)
-	assert.Equal(t, "address:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF u32:10", history[0].FnArgs)
+	assert.Equal(t, `["address:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF","u32:10"]`, history[0].FnArgs)
 	assert.Equal(t, "rotate admin key", history[0].Notes)
 	assert.Equal(t, result.TxHash, history[0].TxHash)
+}
+
+// TestInvokeRecordsArgumentBoundaries checks that an argument containing a
+// space is recorded as one argument, not two, and that a call without
+// arguments records none (#601).
+func TestInvokeRecordsArgumentBoundaries(t *testing.T) {
+	h := newHarness(t, harnessOptions{})
+	trackContract(t, h, stellar.WasmHash([]byte(testWasm)))
+	ctx := context.Background()
+
+	args := []string{"string:hello world", "u32:10"}
+	_, err := h.svc.Invoke(ctx, deploy.InvokeRequest{Alias: "counter", Function: "greet", Args: args})
+	require.NoError(t, err)
+	_, err = h.svc.Invoke(ctx, deploy.InvokeRequest{Alias: "counter", Function: "pause"})
+	require.NoError(t, err)
+
+	history, err := h.store.History(ctx, "testnet", "counter")
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+
+	assert.Equal(t, "pause", history[0].FnName)
+	assert.Empty(t, history[0].FnArgs)
+
+	assert.Equal(t, "greet", history[1].FnName)
+	var recorded []string
+	require.NoError(t, json.Unmarshal([]byte(history[1].FnArgs), &recorded))
+	assert.Equal(t, args, recorded)
 }
 
 func TestInvokeContractDryRun(t *testing.T) {

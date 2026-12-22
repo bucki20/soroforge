@@ -50,6 +50,17 @@ func parsePruneAge(raw string) (time.Duration, error) {
 	return 0, fmt.Errorf("invalid --older-than value %q: expected a positive duration (e.g. 90d or 2160h)", raw)
 }
 
+// validateHistoryFormat rejects a --format value the command cannot render, so
+// a typo such as "cvs" fails instead of silently printing the table.
+func validateHistoryFormat(format string) error {
+	switch format {
+	case "table", "csv", "json":
+		return nil
+	default:
+		return fmt.Errorf("invalid --format value %q: expected table, csv, or json", format)
+	}
+}
+
 func newHistoryCmd() *cobra.Command {
 	var (
 		failures bool
@@ -77,6 +88,9 @@ The subcommands move the whole history between databases:
   history import  load such a document into an empty (or, with --merge, existing) database`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateHistoryFormat(format); err != nil {
+				return err
+			}
 			if limit < 0 {
 				return fmt.Errorf("invalid --limit value %d: must be positive", limit)
 			}
@@ -98,7 +112,14 @@ The subcommands move the whole history between databases:
 			}
 
 			if failures {
-				attempts, err := a.service.Failures(cmd.Context(), network, alias)
+				// Without --since the limit goes into the store query, so
+				// the newest N are read without loading the whole table.
+				// With --since the filter runs here, so read everything.
+				queryLimit := 0
+				if sinceTime.IsZero() {
+					queryLimit = limit
+				}
+				attempts, err := a.service.Failures(cmd.Context(), network, alias, queryLimit)
 				if err != nil {
 					return err
 				}

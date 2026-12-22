@@ -99,9 +99,9 @@ const (
 	// EnvAPIRateLimit applies. Unset means DefaultAPIRateBurst.
 	EnvAPIRateBurst = "SOROFORGE_API_RATE_BURST"
 
-	// EnvAPITrustProxy makes the rate limiter take the client IP from
-	// X-Forwarded-For. Enable it only when a reverse proxy you control is the
-	// sole way in.
+	// EnvAPITrustProxy makes the rate limiter take the client IP from the
+	// right-most valid IP in X-Forwarded-For. Enable it only when a single
+	// reverse proxy you control is the sole way in.
 	EnvAPITrustProxy = "SOROFORGE_API_TRUST_PROXY"
 
 	// EnvAPIMetrics opts in to the Prometheus endpoint when true. The endpoint
@@ -319,8 +319,9 @@ type RateLimitConfig struct {
 	// limiting is disabled.
 	Burst int
 
-	// TrustProxyHeaders makes the limiter read the client IP from
-	// X-Forwarded-For instead of the connection's remote address.
+	// TrustProxyHeaders makes the limiter read the client IP from the
+	// right-most valid IP in X-Forwarded-For instead of the connection's remote
+	// address (falling back to RemoteAddr if missing or invalid).
 	TrustProxyHeaders bool
 }
 

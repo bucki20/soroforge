@@ -64,7 +64,7 @@ func TestSoroVaultVersionsEdgeCases(t *testing.T) {
 			srv := httptest.NewServer(tt.handler)
 			t.Cleanup(srv.Close)
 
-			versions, err := NewSoroVault(nil).Versions(tt.ctx(), srv.URL, readerContractID)
+			versions, err := NewSoroVault(nil).Versions(tt.ctx(), srv.URL, "testnet", readerContractID)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.ErrorContains(t, err, tt.wantErr)

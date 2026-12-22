@@ -394,12 +394,16 @@ const sqliteAttempts = `
 SELECT id, alias, network, action, stage, error, tx_hash, created_at
 FROM deployment_attempts
 WHERE network = ? AND alias = ?
-ORDER BY created_at DESC, id DESC`
+ORDER BY created_at DESC, id DESC
+LIMIT ?`
 
 // Attempts implements Store. Newest first, the same ordering guarantee
-// History gives.
-func (s *SQLite) Attempts(ctx context.Context, network, alias string) ([]Attempt, error) {
-	rows, err := s.db.QueryContext(ctx, sqliteAttempts, network, alias)
+// History gives. SQLite reads a negative LIMIT as no limit.
+func (s *SQLite) Attempts(ctx context.Context, network, alias string, limit int) ([]Attempt, error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	rows, err := s.db.QueryContext(ctx, sqliteAttempts, network, alias, limit)
 	if err != nil {
 		return nil, fmt.Errorf("attempts for %s/%s: %w", network, alias, err)
 	}

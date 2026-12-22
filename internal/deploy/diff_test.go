@@ -34,18 +34,21 @@ type fakeVault struct {
 	interfaces map[string]*catalog.Interface
 	err        error
 	baseURLs   []string
+	networks   []string
 }
 
 func (f *fakeVault) Register(context.Context, string, string) (*catalog.Result, error) {
 	return &catalog.Result{}, nil
 }
 
-func (f *fakeVault) Versions(_ context.Context, baseURL, _ string) ([]catalog.Version, error) {
+func (f *fakeVault) Versions(_ context.Context, baseURL, network, _ string) ([]catalog.Version, error) {
 	f.baseURLs = append(f.baseURLs, baseURL)
+	f.networks = append(f.networks, network)
 	return f.versions, f.err
 }
 
-func (f *fakeVault) Interface(_ context.Context, _, _, wasmHash string) (*catalog.Interface, error) {
+func (f *fakeVault) Interface(_ context.Context, _, network, _, wasmHash string) (*catalog.Interface, error) {
+	f.networks = append(f.networks, network)
 	if in, ok := f.interfaces[wasmHash]; ok {
 		return in, nil
 	}
@@ -92,6 +95,8 @@ func TestDiffDefaultsToLastTwoVersions(t *testing.T) {
 	assert.Equal(t, h.contractID, result.ContractID)
 	assert.Equal(t, "https://vault.example.org", result.Registry)
 	assert.Equal(t, []string{"https://vault.example.org"}, vault.baseURLs)
+	// Every read names the network, so a SoroVault serving several answers for testnet (#602).
+	assert.Equal(t, []string{"testnet", "testnet", "testnet"}, vault.networks)
 	require.Len(t, result.Changes, 1)
 	assert.Equal(t, catalog.Changed, result.Changes[0].Kind)
 	assert.Equal(t, "fn increment() -> u32", result.Changes[0].Previous)
